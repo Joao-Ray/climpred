@@ -244,6 +244,10 @@ def seasonality_labels(ds, dim):
     :py:func:`convert_cftime_to_datetime_coords`.
     """
     seasonality = OPTIONS["seasonality"]
+    if seasonality == "dayofyear+hour":
+        # Encode each day/hour pair as a unique integer, starting at midnight.
+        dt = ds[dim].dt
+        return ((dt.dayofyear - 1) * 24 + dt.hour).rename(seasonality)
     if seasonality == "weekofyear":
         return ds[dim].dt.isocalendar().week.astype(int).rename(seasonality)
     return getattr(ds[dim].dt, seasonality).rename(seasonality)

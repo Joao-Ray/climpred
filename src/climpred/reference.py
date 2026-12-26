@@ -77,8 +77,16 @@ def climatology(
     lead: float,
 ) -> Tuple[xr.Dataset, xr.Dataset]:
     """Create forecast, verification tuple at lead for climatology forecast."""
-    init_lead = inits[lead].copy()
     seasonality_str = OPTIONS["seasonality"]
+    if seasonality_str in ("hour", "dayofyear+hour"):
+        # Alignment already accounts for lead units and resampled init dates.
+        lverif = verif.sel(time=verif_dates[lead])
+        labels = seasonality_labels(lverif, "time")
+        means = groupby_seasonality(verif, "time").mean()
+        lforecast = means.sel({seasonality_str: labels}).drop_vars(seasonality_str)
+        return lforecast, lverif
+
+    init_lead = inits[lead].copy()
     if seasonality_str == "weekofyear":
         # convert to datetime for weekofyear operations
         verif = convert_cftime_to_datetime_coords(verif, "time")

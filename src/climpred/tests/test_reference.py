@@ -123,3 +123,47 @@ def test_e2o_uninitialized_reference_uses_ensemble_mean():
     np.testing.assert_allclose(
         skill.x.sel(skill="uninitialized").values, expected, rtol=1e-6
     )
+
+
+@pytest.mark.parametrize("units, lead, minute", [("hours", 2, 0), ("minutes", 90, 30)])
+@pytest.mark.parametrize("seasonality, expected", [("hour", 5), ("dayofyear+hour", 1)])
+def test_subdaily_climatology_valid_time(units, lead, minute, seasonality, expected):
+    """Both leads verify at 01:00 the next day, not the 23:xx init hour."""
+    inits = np.array(
+        [
+            f"{year}-01-{day:02d}T23:{minute:02d}"
+            for year in (2001, 2002)
+            for day in (1, 2)
+        ],
+        dtype="datetime64[ns]",
+    )
+    valid = inits + np.timedelta64(120 - minute, "m")
+    obs = xr.DataArray(
+        [0, 9, 0, 13, 0, 11, 0, 15],
+        dims="time",
+        coords={"time": np.column_stack((inits, valid)).ravel()},
+        name="x",
+    )
+    init = xr.DataArray(
+        np.ones((4, 1, 2)),
+        dims=("init", "lead", "member"),
+        coords={"init": inits, "lead": [lead], "member": [0, 1]},
+        name="x",
+    )
+    init.lead.attrs["units"] = units
+    he = HindcastEnsemble(init).add_observations(obs)
+    kwargs = dict(
+        comparison="e2o",
+        metric="mse",
+        dim="init",
+        alignment="maximize",
+        reference="climatology",
+    )
+    # Hourly mean = 12. Day-specific means = 10 and 14.
+    with set_options(seasonality=seasonality):
+        skill = he.verify(**kwargs)
+        boot = he.bootstrap(**kwargs, iterations=10, resample_dim="member")
+    np.testing.assert_allclose(skill.x.sel(skill="climatology"), expected)
+    np.testing.assert_allclose(
+        boot.x.sel(skill="climatology", results="verify skill"), expected
+    )
