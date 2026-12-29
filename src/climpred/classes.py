@@ -1241,6 +1241,9 @@ class PredictionEnsemble:
             if "skill" in list(results_list[0].dims)
             else ["results", "lead"]
         )
+        # verify() squeezes a single lead to a scalar coordinate.
+        if "lead" not in results.dims and self.get_initialized().sizes["lead"] == 1:
+            results_dims = results_dims[:-1]
         results = results.transpose(*results_dims, ...)
 
         results = assign_attrs(
