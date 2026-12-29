@@ -46,14 +46,10 @@ class set_options:
     :py:class:`~xarray.options.set_options`.
 
     Args:
-        ``seasonality`` : str, default ``"month"``
-            Group by ``"month"``, ``"season"``, ``"weekofyear"`` or ``"dayofyear"``
-            for climatology and bias correction. For hindcast climatology in
-            ``verify`` and ``bootstrap``, ``"hour"`` pools all dates by hour of day.
-            ``"dayofyear+hour"`` groups by both ordinal day and hour, without
-            smoothing or leap-day adjustment. Both use the verification time
-            (init plus lead) and pool all minutes within the same hour.
-            With short records, a group may contain only one observation.
+        ``seasonality`` : {``"dayofyear"``, ``"weekofyear"``, ``"month"``, ``"season"``}, default: ``"month"`` # noqa: E501
+            Attribute to group dimension ``groupby(f"{dim}.{seasonality}"")``.
+            Used in ``reference=climatology`` and
+            :py:meth:`.HindcastEnsemble.remove_bias`.
         ``PerfectModel_persistence_from_initialized_lead_0`` : {``True``, ``False``}, default ``False`` # noqa: E501
             Which persistence function to use in
             ``PerfectModelEnsemble.verify/bootstrap(reference="persistence")``.

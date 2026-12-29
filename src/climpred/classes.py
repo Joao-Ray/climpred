@@ -75,6 +75,7 @@ from .prediction import (
     compute_perfect_model,
 )
 from .reference import (
+    ClimatologyGroupby,
     compute_climatology,
     compute_persistence,
     compute_persistence_from_first_lead,
@@ -1035,6 +1036,7 @@ class PredictionEnsemble:
         iterations: Optional[int] = None,
         sig: int = 95,
         resample_dim: Optional[str] = None,
+        climatology_groupby: ClimatologyGroupby | None = None,
         **metric_kwargs: metric_kwargsType,
     ) -> xr.Dataset:
         """PredictionEnsemble.bootstrap() parent method.
@@ -1077,6 +1079,8 @@ class PredictionEnsemble:
             verify_kwargs["groupby"] = groupby
         if self.kind == "hindcast":
             verify_kwargs["alignment"] = alignment
+            if climatology_groupby is not None:
+                verify_kwargs["climatology_groupby"] = climatology_groupby
 
         if "uninitialized" in reference and not self.get_uninitialized():
             warnings.warn(
@@ -2178,6 +2182,7 @@ class HindcastEnsemble(PredictionEnsemble):
         alignment: Optional[alignmentType] = None,
         reference: Optional[referenceType] = None,
         groupby: Optional[groupbyType] = None,
+        climatology_groupby: ClimatologyGroupby | None = None,
         **metric_kwargs: metric_kwargsType,
     ) -> xr.Dataset:
         """Verify the initialized ensemble against observations.
@@ -2210,6 +2215,12 @@ class HindcastEnsemble(PredictionEnsemble):
                 One or more of ``["uninitialized", "persistence", "climatology"]``.
                 Defaults to ``None`` meaning no reference.
             groupby: group ``init`` before passing ``initialized`` to ``verify``.
+            climatology_groupby: For ``reference="climatology"``, pool observations
+                by ``"hour"``, ``("month", "hour")`` or ``("dayofyear", "hour")``.
+                Uses aligned valid times, pooling all minutes within the hour.
+                Ordinal days follow the input calendar without leap-day adjustment.
+                In-sample means may be optimistic for sparse groups. The default
+                (``None``) keeps the existing ``seasonality`` behaviour.
             **metric_kwargs: arguments passed to ``metric``.
 
         Returns:
@@ -2314,6 +2325,7 @@ class HindcastEnsemble(PredictionEnsemble):
                 comparison=comparison,
                 dim=dim,
                 alignment=alignment,
+                climatology_groupby=climatology_groupby,
                 **metric_kwargs,
             )
 
@@ -2329,6 +2341,18 @@ class HindcastEnsemble(PredictionEnsemble):
                 f"Got comparison {comparison}."
             )
         reference = _check_valid_reference(reference)
+        if climatology_groupby is not None:
+            if "climatology" not in reference:
+                raise ValueError("climatology_groupby requires a climatology reference")
+            if climatology_groupby not in (
+                "hour",
+                ("month", "hour"),
+                ("dayofyear", "hour"),
+            ):
+                raise ValueError(
+                    "climatology_groupby must be 'hour', ('month', 'hour') "
+                    "or ('dayofyear', 'hour')"
+                )
 
         def _verify(
             hind,
@@ -2398,6 +2422,7 @@ class HindcastEnsemble(PredictionEnsemble):
                             hist=hist,
                             inits=inits,
                             reference=r,
+                            climatology_groupby=climatology_groupby,
                             metric=metric,
                             comparison=comparison,
                             dim=dim,
@@ -2465,6 +2490,7 @@ class HindcastEnsemble(PredictionEnsemble):
             res,
             self.get_initialized(),
             function_name="HindcastEnsemble.verify()",
+            climatology_groupby=climatology_groupby,
             metric=metric,
             comparison=comparison,
             dim=dim,
@@ -2487,6 +2513,7 @@ class HindcastEnsemble(PredictionEnsemble):
         dim: Optional[dimType] = None,
         reference: Optional[referenceType] = None,
         groupby: Optional[groupbyType] = None,
+        climatology_groupby: ClimatologyGroupby | None = None,
         iterations: Optional[int] = None,
         sig: int = 95,
         resample_dim: str = "member",
@@ -2528,6 +2555,12 @@ class HindcastEnsemble(PredictionEnsemble):
                 - ``"init"``: select a different set of initializations from hind
 
             groupby: group ``init`` before passing ``initialized`` to ``bootstrap``.
+            climatology_groupby: For ``reference="climatology"``, pool observations
+                by ``"hour"``, ``("month", "hour")`` or ``("dayofyear", "hour")``.
+                Uses aligned valid times, pooling all minutes within the hour.
+                Ordinal days follow the input calendar without leap-day adjustment.
+                In-sample means may be optimistic for sparse groups. The default
+                (``None``) keeps the existing ``seasonality`` behaviour.
             **metric_kwargs: arguments passed to ``metric``.
 
         Returns:
@@ -2604,6 +2637,7 @@ class HindcastEnsemble(PredictionEnsemble):
             alignment=alignment,
             reference=reference,
             groupby=groupby,
+            climatology_groupby=climatology_groupby,
             iterations=iterations,
             sig=sig,
             resample_dim=resample_dim,

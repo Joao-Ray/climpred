@@ -19,6 +19,7 @@ from .exceptions import DimensionError
 from .logging import log_hindcast_verify_inits_and_verifs
 from .metrics import HINDCAST_METRICS, METRIC_ALIASES, PM_METRICS
 from .reference import (
+    ClimatologyGroupby,
     _adapt_member_for_reference_forecast,
     climatology,
     persistence,
@@ -48,6 +49,7 @@ def _apply_metric_at_given_lead(
     metric: Metric | None = None,
     comparison: Comparison | None = None,
     dim=None,
+    climatology_groupby: ClimatologyGroupby | None = None,
     **metric_kwargs,
 ):
     """Apply a metric between two time series at a given lead.
@@ -91,7 +93,9 @@ def _apply_metric_at_given_lead(
             raise ValueError("hist must be provided when reference='uninitialized'")
         lforecast, lverif = uninitialized(hist, verif, verif_dates, lead)
     elif reference == "climatology":
-        lforecast, lverif = climatology(verif, inits, verif_dates, lead)
+        lforecast, lverif = climatology(
+            verif, inits, verif_dates, lead, climatology_groupby
+        )
     if reference is not None:
         lforecast, dim = _adapt_member_for_reference_forecast(
             lforecast, lverif, metric, comparison, dim

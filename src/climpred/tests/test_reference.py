@@ -125,45 +125,107 @@ def test_e2o_uninitialized_reference_uses_ensemble_mean():
     )
 
 
-@pytest.mark.parametrize("units, lead, minute", [("hours", 2, 0), ("minutes", 90, 30)])
-@pytest.mark.parametrize("seasonality, expected", [("hour", 5), ("dayofyear+hour", 1)])
-def test_subdaily_climatology_valid_time(units, lead, minute, seasonality, expected):
-    """Both leads verify at 01:00 the next day, not the 23:xx init hour."""
+def _subdaily_hindcast(units="hours", include_init=False):
+    """Each forecast verifies at 01:00, including one across each January end."""
+    lead, minute = (2, 0) if units == "hours" else (90, 30)
     inits = np.array(
         [
-            f"{year}-01-{day:02d}T23:{minute:02d}"
+            f"{year}-{date}T23:{minute:02d}"
             for year in (2001, 2002)
-            for day in (1, 2)
+            for date in ("01-30", "01-31", "02-01")
         ],
         dtype="datetime64[ns]",
     )
     valid = inits + np.timedelta64(120 - minute, "m")
     obs = xr.DataArray(
-        [0, 9, 0, 13, 0, 11, 0, 15],
+        [0, 5, 0, 9, 0, 13, 0, 7, 0, 11, 0, 15],
         dims="time",
         coords={"time": np.column_stack((inits, valid)).ravel()},
         name="x",
     )
+    leads = [0, lead] if include_init else [lead]
     init = xr.DataArray(
-        np.ones((4, 1, 2)),
+        np.ones((6, len(leads), 2)),
         dims=("init", "lead", "member"),
-        coords={"init": inits, "lead": [lead], "member": [0, 1]},
+        coords={"init": inits, "lead": leads, "member": [0, 1]},
         name="x",
     )
     init.lead.attrs["units"] = units
-    he = HindcastEnsemble(init).add_observations(obs)
+    return HindcastEnsemble(init).add_observations(obs)
+
+
+@pytest.mark.parametrize("units", ["hours", "minutes"])
+@pytest.mark.parametrize(
+    "grouping, expected",
+    [("hour", 35 / 3), (("month", "hour"), 11 / 3), (("dayofyear", "hour"), 1)],
+)
+def test_subdaily_climatology_valid_time(units, grouping, expected):
+    """At 01:00 the mean is 10, monthly means 6 and 12, daily means 6, 10, 14."""
+    he = _subdaily_hindcast(units)
     kwargs = dict(
         comparison="e2o",
         metric="mse",
         dim="init",
         alignment="maximize",
         reference="climatology",
+        climatology_groupby=grouping,
     )
-    # Hourly mean = 12. Day-specific means = 10 and 14.
-    with set_options(seasonality=seasonality):
-        skill = he.verify(**kwargs)
-        boot = he.bootstrap(**kwargs, iterations=10, resample_dim="member")
+    skill = he.verify(**kwargs)
+    boot = he.bootstrap(**kwargs, iterations=10, resample_dim="member")
     np.testing.assert_allclose(skill.x.sel(skill="climatology"), expected)
     np.testing.assert_allclose(
         boot.x.sel(skill="climatology", results="verify skill"), expected
     )
+
+
+@pytest.mark.parametrize(
+    "grouping, ref", [("hour", "persistence"), ("bad", "climatology")]
+)
+def test_invalid_climatology_groupby(grouping, ref):
+    with pytest.raises(ValueError, match="climatology_groupby"):
+        _subdaily_hindcast().verify(
+            comparison="e2o",
+            metric="mse",
+            dim="init",
+            alignment="maximize",
+            reference=ref,
+            climatology_groupby=grouping,
+        )
+
+
+def test_climatology_groupby_is_local():
+    he = _subdaily_hindcast()
+    kwargs = dict(
+        comparison="e2o",
+        metric="mse",
+        dim="init",
+        alignment="same_inits",
+        reference=["climatology", "persistence"],
+    )
+    with set_options(seasonality="month"):
+        baseline = he.verify(**kwargs)
+        hourly = he.verify(**kwargs, climatology_groupby=("month", "hour"))
+        xr.testing.assert_identical(
+            baseline, he.verify(**kwargs, climatology_groupby=None)
+        )
+    for label in ("initialized", "persistence"):
+        xr.testing.assert_allclose(baseline.sel(skill=label), hourly.sel(skill=label))
+    assert not baseline.sel(skill="climatology").equals(hourly.sel(skill="climatology"))
+
+
+def test_climatology_groupby_with_multiple_leads():
+    """Init grouping must not change how observations are pooled by valid time."""
+    he = _subdaily_hindcast(include_init=True)
+    kwargs = dict(
+        metric="mse",
+        comparison="e2o",
+        alignment="same_inits",
+        dim="init",
+        reference="climatology",
+        climatology_groupby=("month", "hour"),
+    )
+    skill = he.verify(**kwargs).x.sel(skill="climatology")
+    np.testing.assert_allclose(skill.values, [0, 11 / 3])
+    grouped = he.verify(**kwargs, groupby="month").x.sel(skill="climatology")
+    np.testing.assert_allclose(grouped.sel(month=1).values, [0, 3])
+    np.testing.assert_allclose(grouped.sel(month=2).values, [0, 5])

@@ -92,11 +92,4 @@ BIAS_CORRECTION_TRAIN_TEST_SPLIT_METHODS = ["unfair", "unfair-cv", "fair"]
 CROSS_VALIDATE_METHODS = ["LOO", False, True]
 
 # seasonality: climpred.set_options(seasonality='...')
-GROUPBY_SEASONALITIES = [
-    "dayofyear",
-    "weekofyear",
-    "month",
-    "season",
-    "hour",
-    "dayofyear+hour",
-]
+GROUPBY_SEASONALITIES = ["dayofyear", "weekofyear", "month", "season"]

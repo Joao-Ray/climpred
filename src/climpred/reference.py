@@ -1,7 +1,7 @@
 """Reference forecasts: climatology, persistence, uninitialized."""
 
 import warnings
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import pandas as pd
 import xarray as xr
@@ -70,22 +70,35 @@ def persistence(
     return lforecast, lverif
 
 
+ClimatologyGroupby = str | tuple[Literal["month", "dayofyear"], Literal["hour"]]
+
+
+def _hourly_labels(time: xr.DataArray, grouping: ClimatologyGroupby) -> xr.DataArray:
+    """Encode each valid-time group as a unique hour within its period."""
+    hour = time.dt.hour
+    if grouping == "hour":
+        return hour.rename("_climatology_group")
+    period = getattr(time.dt, grouping[0])
+    return ((period - 1) * 24 + hour).rename("_climatology_group")
+
+
 def climatology(
     verif: xr.Dataset,
     inits: Dict[float, xr.DataArray],
     verif_dates: Dict[float, xr.DataArray],
     lead: float,
+    climatology_groupby: ClimatologyGroupby | None = None,
 ) -> Tuple[xr.Dataset, xr.Dataset]:
     """Create forecast, verification tuple at lead for climatology forecast."""
-    seasonality_str = OPTIONS["seasonality"]
-    if seasonality_str in ("hour", "dayofyear+hour"):
-        # Alignment already accounts for lead units and resampled init dates.
+    if climatology_groupby is not None:
+        # Query the already aligned valid times, including repeated dates.
         lverif = verif.sel(time=verif_dates[lead])
-        labels = seasonality_labels(lverif, "time")
-        means = groupby_seasonality(verif, "time").mean()
-        lforecast = means.sel({seasonality_str: labels}).drop_vars(seasonality_str)
-        return lforecast, lverif
+        labels = _hourly_labels(verif.time, climatology_groupby)
+        targets = _hourly_labels(lverif.time, climatology_groupby)
+        means = verif.groupby(labels).mean("time")
+        return means.sel({labels.name: targets}).drop_vars([labels.name]), lverif
 
+    seasonality_str = OPTIONS["seasonality"]
     init_lead = inits[lead].copy()
     if seasonality_str == "weekofyear":
         # convert to datetime for weekofyear operations
