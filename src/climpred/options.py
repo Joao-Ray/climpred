@@ -4,6 +4,7 @@ from .constants import GROUPBY_SEASONALITIES
 
 OPTIONS: Dict[str, Any] = {
     "seasonality": "month",
+    "climatology_groupby": None,
     "PerfectModel_persistence_from_initialized_lead_0": False,
     "warn_for_failed_PredictionEnsemble_xr_call": True,
     "warn_for_rename_to_climpred_dims": True,
@@ -16,7 +17,11 @@ OPTIONS: Dict[str, Any] = {
 
 _SEASONALITY_OPTIONS = frozenset(GROUPBY_SEASONALITIES)
 
+CLIMATOLOGY_GROUPINGS = ("hour", ("month", "hour"), ("dayofyear", "hour"))
+
 _VALIDATORS = {
+    "climatology_groupby": lambda value: value is None
+    or value in CLIMATOLOGY_GROUPINGS,
     "seasonality": _SEASONALITY_OPTIONS.__contains__,
     "PerfectModel_persistence_from_initialized_lead_0": lambda choice: choice
     in [True, False, "default"],
@@ -50,6 +55,11 @@ class set_options:
             Attribute to group dimension ``groupby(f"{dim}.{seasonality}"")``.
             Used in ``reference=climatology`` and
             :py:meth:`.HindcastEnsemble.remove_bias`.
+        ``climatology_groupby`` : default ``None``
+            Set the default hindcast climatology grouping for ``verify`` and
+            ``bootstrap``. Choose ``"hour"``, ``("month", "hour")`` or
+            ``("dayofyear", "hour")``. A non-None method argument takes priority.
+            Set this option to ``None`` to use ``seasonality``.
         ``PerfectModel_persistence_from_initialized_lead_0`` : {``True``, ``False``}, default ``False`` # noqa: E501
             Which persistence function to use in
             ``PerfectModelEnsemble.verify/bootstrap(reference="persistence")``.
@@ -140,6 +150,8 @@ class set_options:
             if k in _VALIDATORS and not _VALIDATORS[k](v):
                 if k == "seasonality":
                     expected = f"Expected one of {_SEASONALITY_OPTIONS!r}"
+                elif k == "climatology_groupby":
+                    expected = f"Expected None or one of {CLIMATOLOGY_GROUPINGS!r}"
                 else:
                     expected = ""
                 raise ValueError(

@@ -229,3 +229,65 @@ def test_climatology_groupby_with_multiple_leads():
     grouped = he.verify(**kwargs, groupby="month").x.sel(skill="climatology")
     np.testing.assert_allclose(grouped.sel(month=1).values, [0, 3])
     np.testing.assert_allclose(grouped.sel(month=2).values, [0, 5])
+
+
+def test_hourly_sst_climatology_mse():
+    """Isolate seasonal, diurnal and interannual signals on identical samples."""
+    days = np.array(["2001-01-15", "2001-07-15", "2002-01-15", "2002-07-15"])
+    time = (
+        days.astype("datetime64[D]")[:, None] + np.arange(24).astype("timedelta64[h]")
+    ).ravel()
+    time = time.astype("datetime64[ns]")
+    t = xr.DataArray(time, dims="time", coords={"time": time})
+    seasonal = xr.where(t.dt.month == 1, 10.0, 20.0)
+    diurnal = xr.where((t.dt.hour >= 6) & (t.dt.hour < 18), 2.0, -2.0)
+    obs = (seasonal + diurnal + xr.where(t.dt.year == 2001, -1.0, 1.0)).rename("sst")
+    forecast = (seasonal + diurnal + 0.5).rename("sst").rename(time="init")
+    forecast = forecast.assign_coords(init=forecast.init - np.timedelta64(1, "h"))
+    forecast = forecast.expand_dims(lead=[1], member=[0, 1])
+    forecast.lead.attrs["units"] = "hours"
+    he = HindcastEnsemble(forecast).add_observations(obs)
+    kw = dict(
+        metric="mse",
+        comparison="e2o",
+        dim="init",
+        alignment="same_inits",
+        reference="climatology",
+    )
+    # Monthly MSE = 2² + 1². Hourly MSE = 5² + 1². Joint MSE = 1².
+    with set_options(seasonality="month", climatology_groupby=None):
+        monthly = he.verify(**kw)
+        with set_options(climatology_groupby="hour"):
+            hourly = he.verify(**kw)
+            joint = he.verify(**kw, climatology_groupby=("month", "hour"))
+            with set_options(climatology_groupby=None):
+                xr.testing.assert_identical(he.verify(**kw), monthly)
+        xr.testing.assert_identical(he.verify(**kw), monthly)
+    for score, expected in [(monthly, 5), (hourly, 26), (joint, 1)]:
+        np.testing.assert_allclose(score.sst.sel(skill="climatology"), expected)
+        np.testing.assert_allclose(score.sst.sel(skill="initialized"), 1.25)
+
+
+def test_climatology_option_bootstrap_and_other_references():
+    he = _subdaily_hindcast()
+    kw = dict(metric="mse", comparison="e2o", dim="init", alignment="maximize")
+    persistence = he.verify(**kw, reference="persistence")
+    with set_options(climatology_groupby=("month", "hour")):
+        xr.testing.assert_identical(
+            persistence, he.verify(**kw, reference="persistence")
+        )
+        for override, expected in [(None, 11 / 3), ("hour", 35 / 3)]:
+            boot = he.bootstrap(
+                **kw,
+                reference="climatology",
+                iterations=5,
+                climatology_groupby=override,
+            )
+            np.testing.assert_allclose(
+                boot.x.sel(skill="climatology", results="verify skill"), expected
+            )
+    with set_options(climatology_groupby=("dayofyear", "hour")):
+        daily = he.verify(**kw, reference="climatology")
+        np.testing.assert_allclose(daily.x.sel(skill="climatology"), 1)
+    with pytest.raises(ValueError, match="climatology_groupby"):
+        set_options(climatology_groupby=("hour", "month"))

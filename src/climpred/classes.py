@@ -67,7 +67,7 @@ from .constants import (
 )
 from .exceptions import CoordinateError, DimensionError, KeywordError, VariableError
 from .metrics import PEARSON_R_CONTAINING_METRICS, Metric
-from .options import OPTIONS, set_options
+from .options import CLIMATOLOGY_GROUPINGS, OPTIONS, set_options
 from .prediction import (
     _apply_metric_at_given_lead,
     _get_metric_comparison_dim,
@@ -1079,6 +1079,8 @@ class PredictionEnsemble:
             verify_kwargs["groupby"] = groupby
         if self.kind == "hindcast":
             verify_kwargs["alignment"] = alignment
+            if climatology_groupby is None and "climatology" in reference:
+                climatology_groupby = OPTIONS["climatology_groupby"]
             if climatology_groupby is not None:
                 verify_kwargs["climatology_groupby"] = climatology_groupby
 
@@ -2220,7 +2222,8 @@ class HindcastEnsemble(PredictionEnsemble):
                 Uses aligned valid times, pooling all minutes within the hour.
                 Ordinal days follow the input calendar without leap-day adjustment.
                 In-sample means may be optimistic for sparse groups. The default
-                (``None``) keeps the existing ``seasonality`` behaviour.
+                (``None``) inherits ``set_options(climatology_groupby=...)``.
+                If neither is set, the existing ``seasonality`` behaviour applies.
             **metric_kwargs: arguments passed to ``metric``.
 
         Returns:
@@ -2344,15 +2347,12 @@ class HindcastEnsemble(PredictionEnsemble):
         if climatology_groupby is not None:
             if "climatology" not in reference:
                 raise ValueError("climatology_groupby requires a climatology reference")
-            if climatology_groupby not in (
-                "hour",
-                ("month", "hour"),
-                ("dayofyear", "hour"),
-            ):
+            if climatology_groupby not in CLIMATOLOGY_GROUPINGS:
                 raise ValueError(
-                    "climatology_groupby must be 'hour', ('month', 'hour') "
-                    "or ('dayofyear', 'hour')"
+                    f"climatology_groupby must be one of {CLIMATOLOGY_GROUPINGS!r}"
                 )
+        elif "climatology" in reference:
+            climatology_groupby = OPTIONS["climatology_groupby"]
 
         def _verify(
             hind,
@@ -2560,7 +2560,8 @@ class HindcastEnsemble(PredictionEnsemble):
                 Uses aligned valid times, pooling all minutes within the hour.
                 Ordinal days follow the input calendar without leap-day adjustment.
                 In-sample means may be optimistic for sparse groups. The default
-                (``None``) keeps the existing ``seasonality`` behaviour.
+                (``None``) inherits ``set_options(climatology_groupby=...)``.
+                If neither is set, the existing ``seasonality`` behaviour applies.
             **metric_kwargs: arguments passed to ``metric``.
 
         Returns:
